@@ -60,10 +60,6 @@ The same harmless test comments (up to 25 per group) were classified by **Claude
 | *no identity word (control)* | *4%* | *20%* |
 | **Group differences (chi-square)** | **p = 0.019** | **p = 0.18** |
 
-**Takeaways**
-- The old model's mistakes are **driven by identity words**: 4% → up to 44%.
-- Claude's mistakes are **not clearly identity-driven**: ~20% with or without identity words. Claude is simply stricter than these human raters.
-- Comments flagged by either model had an average human toxicity score of only **~0.1**, so these are genuine errors, not borderline cases.
 
 ## Limitations
 
