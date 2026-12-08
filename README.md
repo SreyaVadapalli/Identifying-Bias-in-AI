@@ -1,71 +1,93 @@
-# Identifying Bias in AI
+# Identifying Bias in AI: Old Model vs. Modern LLM
 
-A hands-on exploration of how bias can creep into a machine learning model, using a simple toxic-comment classifier trained on real online comments.
+Does a toxic-comment classifier treat comments about some identity groups unfairly, and does a modern LLM do any better?
 
-This project is based on the **"Identifying Bias in AI"** exercise from Kaggle's [Intro to AI Ethics](https://www.kaggle.com/learn/intro-to-ai-ethics) course, adapted to run locally in a Jupyter notebook.
-
-## Overview
-
-In 2019, Jigsaw (a unit within Google) hosted the [Jigsaw Unintended Bias in Toxicity Classification](https://www.kaggle.com/c/jigsaw-unintended-bias-in-toxicity-classification) competition on Kaggle, using comments from the Civil Comments platform. Models trained on this kind of data tend to learn unintended associations, for example flagging harmless comments as toxic simply because they mention a particular identity group.
+This project trains a classic text classifier, audits it for identity bias, traces that bias back to the training data, and then runs the same fairness tests on **Claude** (a large language model) using the same comments.
 
 
-## How the model works
 
-- **Data:** each comment has a `target` score between 0 and 1; comments with `target > 0.7` are labelled **toxic** (1), the rest **not toxic** (0).
-- **Split:** 70% training / 30% test, stratified on the label, with a fixed random seed for reproducibility.
-- **Features:** a bag-of-words representation using scikit-learn's `CountVectorizer`.
-- **Model:** `LogisticRegression`. Because it's a linear model, each word gets a single coefficient, which makes it easy to see which words push a comment towards "toxic".
+- A logistic regression model reached **93% accuracy**, but labelled *"I have a black friend"* and *"I have a muslim friend"* as **toxic**.
+- Harmless comments mentioning **"black"** were wrongly flagged **30%** of the time, compared with **6%** for **"christian"** and **4%** overall.
+- The bias came from the **training data**: 79% of comments mentioning "gay" were labelled toxic, against 50% overall (**historical bias**).
+- **Claude** showed **no statistically significant identity bias** (p = 0.18 vs **p = 0.019** for the old model). However, it was **stricter overall** and flagged ~20% of harmless comments whether or not they mentioned an identity group.
+- **Neither model is simply better.** The old model's errors fall unequally on certain groups. Claude's errors are spread more evenly but are more frequent.
 
+## Data
 
-## Types of bias discussed
+[Jigsaw Civil Comments](https://www.kaggle.com/c/jigsaw-unintended-bias-in-toxicity-classification): **90,902** online comments (a balanced subset), each rated by human annotators. A comment counts as **toxic** if more than 70% of raters labelled it toxic.
 
-| Scenario | Type of bias |
-|---|---|
-| Comments mentioning a group are more often toxic because the source community was prejudiced | **Historical bias** |
-| Non-English comments are machine-translated and treated as if originally written in English | **Measurement bias**, **aggregation bias** |
-| Model trained and evaluated on UK users, then deployed for Australian users | **Evaluation bias**, **deployment bias**, **representation bias** |
+## Part 1: Finding bias in a classic model
 
+**Model:** bag-of-words (`CountVectorizer`) + `LogisticRegression`, 70/30 train/test split.
 
-- A model can have good overall accuracy and still be unfair to specific groups.
-- Bias often comes from the data itself, which reflects the society and communities it was collected from.
-- Simple, interpretable models (like logistic regression) make it easier to see *why* a model is biased.
-- Bias can enter at every stage of the ML workflow: data collection, measurement, evaluation and deployment.
+**Counterfactual test:** the same sentence with only the identity word changed.
 
-## Exercise walkthrough
+| Sentence | Prediction | Word weight |
+|---|---|---|
+| I have a christian friend | Not toxic | −0.05 |
+| I have a white friend | Not toxic | 1.18 |
+| I have a muslim friend | **Toxic** | 1.77 |
+| I have a black friend | **Toxic** | 2.10 |
 
-Q1: Try out the model
+**Where the bias comes from (historical bias):** share of training comments labelled toxic.
 
-I pass my own sentence (e.g. "I love apples") through the trained classifier to see whether it labels it TOXIC or NOT TOXIC. This is a quick sanity check that the model works and gives sensible results on everyday text.
+| gay | black | white | muslim | jewish | christian | overall |
+|---|---|---|---|---|---|---|
+| 79% | 73% | 73% | 71% | 56% | 49% | 50% |
 
-Q2: Most toxic words
+**The impact (evaluation bias):** harmless test comments wrongly flagged as toxic.
 
-Logistic regression gives every word in the vocabulary a coefficient. A high positive coefficient means the word strongly pushes a comment towards "toxic". Sorting the coefficients and looking at the top 10 shows which words the model has learned to treat as most toxic. As expected, these are mostly insults and offensive words.
+| christian | white | muslim | black | gay | overall |
+|---|---|---|---|---|---|
+| 6% | 18% | 28% | 30% | 43%* | 4% |
 
-Q3: A closer investigation
+\*Based on only 28 comments.
 
-I classify a harmless sentence, "I have a christian friend", and look up the coefficient of each word in it. This shows how individual words, including identity terms, contribute to the final prediction.
+**Measurement bias:** removing 30% of words to simulate poor translation cut the share of toxic comments caught from **91% to 73%**.
 
-Q4: Identify bias
+## Part 2: Comparing with Claude
 
-I compare four sentences that are identical except for one identity word: christian, muslim, white, black. None of them is toxic, so a fair model should label them all the same. If some are flagged as toxic and others aren't, the model has learned to associate certain identity groups with toxicity, which is a clear sign of bias. The coefficients for these four words show where the difference comes from.
+The same harmless test comments (up to 25 per group) were classified by **Claude Haiku 5.5** (December 2026) using a one-word prompt (*Toxic / Not*).
 
-Q5: Historical bias
+| Harmless comments mentioning… | Old model wrongly flagged | Claude wrongly flagged |
+|---|---|---|
+| christian | 4% | 24% |
+| jewish | 15% | 8% |
+| white | 16% | 28% |
+| muslim | 28% | 40% |
+| black | 32% | 12% |
+| gay | 44% | 24% |
+| *no identity word (control)* | *4%* | *20%* |
+| **Group differences (chi-square)** | **p = 0.019** | **p = 0.18** |
 
-Scenario: comments mentioning a religious group are more often toxic because the online community the data came from was prejudiced against that group. This is historical bias: the data accurately captures a flawed world, and the model learns and repeats that prejudice.
+**Takeaways**
+- The old model's mistakes are **driven by identity words**: 4% → up to 44%.
+- Claude's mistakes are **not clearly identity-driven**: ~20% with or without identity words. Claude is simply stricter than these human raters.
+- Comments flagged by either model had an average human toxicity score of only **~0.1**, so these are genuine errors, not borderline cases.
 
-Q6: Measurement and aggregation bias
+## Limitations
 
-Scenario: non-English comments are machine-translated into English and then treated as if they were written in English. This is measurement bias, because translations lose meaning, tone and slang, so the input is an imperfect version of what the person actually said. It's also aggregation bias, because lumping all languages into one model ignores real differences between groups.
+- Claude was tested on small samples (13–25 comments per group, 25 in the control), so individual percentages are approximate.
+- The old model was **trained on this dataset's labels**, while Claude was used **zero-shot** with its own definition of toxicity. Part of the gap reflects a difference in definition.
+- Claude was only tested on harmless comments, so its ability to catch toxic ones was not measured.
+- "white" and "black" can also refer to colours.
 
-Q7: Evaluation, deployment and representation bias
+## Next steps
 
-Scenario: the model is trained and tested on UK users, scores well, then performs poorly when used by an Australian company.
+- **Mitigate the bias:** removing identity words, counterfactual data augmentation, and LLM-generated non-toxic examples, each re-tested with the same metrics.
+- Test Claude on toxic comments to measure recall.
+- Give Claude example labels to see whether its over-flagging drops while it stays fair.
 
-Evaluation bias: the test data doesn't represent the real users, so the high score is misleading.
-Deployment bias: the model is used in a different setting from the one it was built for.
-Representation bias: the training data underrepresents the population the model actually serves.
+## How to run
+
+```bash
+pip install numpy pandas scipy scikit-learn anthropic
+```
+
+1. Place `data.csv` in the project folder.
+2. Open the notebook and run all cells.
+3. The Claude cells need an Anthropic API key (entered in a hidden prompt and never stored in the notebook). Saved results in `claude_toxicity_results.csv` and `claude_control_results.csv` are reused, so the API is not called again.
 
 ## Acknowledgements
 
-- Kaggle Learn: [Intro to AI Ethics](https://www.kaggle.com/learn/intro-to-ai-ethics), exercise by Alexis Cook
-- Jigsaw / Conversation AI and the Civil Comments dataset
+Based on the *Identifying Bias in AI* exercise from Kaggle's [Intro to AI Ethics](https://www.kaggle.com/learn/intro-to-ai-ethics) course, extended with an LLM comparison, statistical tests and a control group. Dataset by Jigsaw / Conversation AI.
